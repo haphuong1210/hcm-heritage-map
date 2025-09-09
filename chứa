@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Bản đồ di sản TP.HCM — Khám phá & Quiz</title>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+
+  <style>
+    :root{--accent:#ff6b6b;--bg:#f7fbff;--card:#fff}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:system-ui,Segoe UI,Arial,Helvetica,sans-serif;background:var(--bg);color:#111}
+    header{background:linear-gradient(90deg,#fff,#f0f8ff);padding:12px 16px;display:flex;gap:12px;align-items:center;justify-content:space-between;box-shadow:0 1px 6px rgba(0,0,0,.06)}
+    header h1{font-size:1rem;margin:0}
+    .controls{display:flex;gap:8px;align-items:center}
+    input.search{padding:8px 10px;border-radius:10px;border:1px solid #ddd;width:240px}
+    #map{height:64vh;width:100%}
+    .container{max-width:1200px;margin:12px auto;padding:0 16px}
+    .grid{display:grid;grid-template-columns:1fr 360px;gap:14px}
+    .list {background:var(--card);padding:12px;border-radius:12px;box-shadow:0 6px 18px rgba(13,38,59,.04);height:calc(64vh - 0px);overflow:auto}
+    .site-card{display:flex;gap:10px;padding:8px;border-bottom:1px dashed #eee}
+    .site-card img{width:78px;height:60px;object-fit:cover;border-radius:8px}
+    .site-card h4{margin:0;font-size:0.95rem}
+    .btn{background:var(--accent);color:#fff;border:none;padding:8px 12px;border-radius:10px;cursor:pointer}
+    .small{font-size:0.9rem;padding:6px 8px}
+    footer{padding:18px;text-align:center;color:#666}
+    @media(max-width:980px){.grid{grid-template-columns:1fr} .list{height:auto}}
+    /* Modal */
+    .modal{position:fixed;left:0;top:0;width:100%;height:100%;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.45);z-index:999}
+    .modal .card{background:#fff;padding:18px;border-radius:12px;max-width:760px;width:94%;max-height:90vh;overflow:auto}
+    .quiz-option{display:block;padding:8px;border-radius:8px;border:1px solid #eee;margin:8px 0;cursor:pointer;text-align:left}
+    .correct{background:#e8f7ea;border-color:#8cc68a}
+    .wrong{background:#fdecea;border-color:#f08b8b}
+    .site-meta{font-size:0.9rem;color:#555;margin-top:6px}
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Di sản TP.HCM — Khám phá & Quiz</h1>
+  <div class="controls">
+    <input id="search" class="search" placeholder="Tìm địa điểm (vd: Nhà thờ Đức Bà)" />
+    <button class="btn" id="locBtn">Định vị tôi</button>
+  </div>
+</header>
+
+<div class="container">
+  <div class="grid">
+    <div id="map"></div>
+    <aside class="list" id="list">
+      <h3>Danh sách địa điểm</h3>
+      <div id="cards"></div>
+    </aside>
+  </div>
+</div>
+
+<footer>© 2025 — Bản đồ di sản TP.HCM — Demo cho học sinh</footer>
+
+<!-- Modal -->
+<div id="modal" class="modal" role="dialog" aria-hidden="true">
+  <div class="card" id="modalCard"></div>
+</div>
+
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+/* =================== DỮ LIỆU: 10 ĐỊA ĐIỂM (THÊM / SỬA DỄ) =================== */
+const sites = [
+  {
+    id: "ndb",
+    name: "Nhà thờ Đức Bà Sài Gòn",
+    lat: 10.779654, lng: 106.699229,
+    district: "Quận 1",
+    img: "https://upload.wikimedia.org/wikipedia/commons/6/6f/NhathoDucBa_HCMC.jpg",
+    short: "Biểu tượng kiến trúc Pháp ở trung tâm, hoàn thành cuối thế kỷ 19.",
+    story: "Nhà thờ Đức Bà (Cathédrale Notre-Dame de Saïgon) được xây dựng giữa thế kỷ 19, là điểm tham quan lịch sử và kiến trúc nổi bật của TP.",
+    quiz: [
+      {q:"Nhà thờ Đức Bà được hoàn thành vào khoảng năm nào?", options:["1880","1920","1945","1800"], a:0},
+      {q:"Kiến trúc chủ yếu của Nhà thờ mang phong cách?", options:["La Mã – Gothic","Baroque","Hiện đại","Phục hưng"], a:0}
+    ]
+  },
+  {
+    id: "post",
+    name: "Bưu điện Trung tâm Sài Gòn",
+    lat: 10.780000, lng: 106.700000,
+    district: "Quận 1",
+    img: "https://upload.wikimedia.org/wikipedia/commons/1/11/Saigon_Central_Post_Office.jpg",
+    short: "Kiến trúc cổ, đối diện Nhà thờ Đức Bà; đang hoạt động nhận thư bưu chính và là điểm check-in.",
+    story: "Công trình Pháp cổ, thiết kế bởi Gustave Eiffel (và/hoặc kiến trúc sư bản địa theo nhiều nguồn), nội thất có bản đồ cũ và các trạm điện thoại công cộng cổ.",
+    quiz: [
+      {q:"Bưu điện Trung tâm nằm gần công trình nào nổi tiếng?", options:["Nhà thờ Đức Bà","Bến Nhà Rồng","Bình Tây Market","Thảo Cầm Viên"], a:0},
+      {q:"Bưu điện Trung tâm là ví dụ của kiến trúc nào?", options:["Kiến trúc Pháp cổ","Kiến trúc Trung Hoa","Kiến trúc hiện đại","Kiến trúc Nhật Bản"], a:0}
+    ]
+  },
+  {
+    id:"reun",
+    name:"Dinh Độc Lập (Dinh Thống Nhất)",
+    lat: 10.776900, lng: 106.695500,
+    district:"Quận 1",
+    img: "https://upload.wikimedia.org/wikipedia/commons/6/6a/Reunification_Palace%2C_Ho_Chi_Minh_City%2C_Vietnam.jpg",
+    short:"Nơi kết thúc Sài Gòn 1975 — địa điểm lịch sử quan trọng.",
+    story:"Dinh được xây dưới thời Việt Nam Cộng hòa, là nơi xảy ra sự kiện kết thúc chiến tranh Việt Nam ngày 30/4/1975.",
+    quiz:[
+      {q:"Sự kiện lịch sử nổi tiếng liên quan đến Dinh là gì?", options:["Sự kiện 30/4/1975","Ngày khai trương Sài Gòn","Ngày thành phố bị lụt","Ngày xây dựng cầu"], a:0},
+      {q:"Dinh hiện nay thường được gọi là?", options:["Dinh Thống Nhất","Dinh Bảo Đại","Dinh Trịnh","Dinh Hoàng"], a:0}
+    ]
+  },
+  {
+    id:"war",
+    name:"Bảo tàng Chứng tích Chiến tranh",
+    lat: 10.779475, lng: 106.692132,
+    district:"Quận 3",
+    img: "https://upload.wikimedia.org/wikipedia/commons/0/0d/Vietnam-_War_Remnants_Museum.jpg",
+    short:"Bảo tàng trưng bày chứng tích chiến tranh, giúp hiểu lịch sử hiện đại.",
+    story:"Trưng bày hiện vật, hình ảnh về chiến tranh, là nơi nhiều học sinh đến để học về lịch sử và hòa bình.",
+    quiz:[
+      {q:"Bảo tàng trình bày chủ yếu về gì?", options:["Chứng tích chiến tranh","Nông nghiệp","Khoa học","Âm nhạc"], a:0},
+      {q:"Bảo tàng nằm ở quận nào?", options:["Quận 3","Quận 7","Quận 5","Quận 2"], a:0}
+    ]
+  },
+  {
+    id:"nharong",
+    name:"Bến Nhà Rồng (Bảo tàng Hồ Chí Minh)",
+    lat: 10.762800, lng: 106.698100,
+    district:"Quận 4",
+    img: "https://upload.wikimedia.org/wikipedia/commons/5/57/Ben_Nha_Rong.JPG",
+    short:"Cảng sông nơi Bác Hồ ra đi tìm đường cứu nước (1911).",
+    story:"Công trình lịch sử gắn với hành trình của Nguyễn Tất Thành (Bác Hồ) ra đi tìm đường cứu nước, nay là khu bảo tàng và công viên ven sông.",
+    quiz:[
+      {q:"Bến Nhà Rồng nổi tiếng vì sự kiện nào?", options:["Bác Hồ ra đi tìm đường cứu nước","Ký hiệp ước độc lập","Tổ chức Olympic","Trận hải chiến"], a:0},
+      {q:"Bến Nhà Rồng nằm sát với con sông nào?", options:["Sông Sài Gòn","Sông Hồng","Sông Mekong","Sông Đồng Nai"], a:0}
+    ]
+  },
+  {
+    id:"jade",
+    name:"Chùa Ngọc Hoàng (Jade Emperor Pagoda)",
+    lat: 10.7917111, lng: 106.6978889,
+    district:"Quận 1",
+    img: "https://upload.wikimedia.org/wikipedia/commons/3/34/Jade_Emperor_Pagoda_Saigon.jpg",
+    short:"Miếu thờ uy nghi, kiến trúc Trung Hoa, nhiều tượng chạm khắc đẹp.",
+    story:"Đền thờ Phước Hải Tự (Chùa Ngọc Hoàng) nổi tiếng với nghệ thuật chạm khắc và tín ngưỡng của cộng đồng Hoa kiều.",
+    quiz:[
+      {q:"Chùa Ngọc Hoàng còn gọi là gì?", options:["Phước Hải Tự","Thiên Mụ","Chùa Một Cột","Chùa Bà"], a:0},
+      {q:"Chùa này thể hiện ảnh hưởng văn hóa nào?", options:["Trung Hoa","Pháp","Ấn Độ","Nhật Bản"], a:0}
+    ]
+  },
+  {
+    id:"thienhau",
+    name:"Miếu Thiên Hậu (Chợ Lớn)",
+    lat: 10.7529111, lng: 106.6611722,
+    district:"Quận 5",
+    img: "https://upload.wikimedia.org/wikipedia/commons/8/84/Thien_Hau_Temple%2C_Ho_Chi_Minh_City_PB309779.jpg",
+    short:"Một trong những hội quán cổ ở Chợ Lớn, thờ Mazu (Thiên Hậu).",
+    story:"Miếu Thiên Hậu là điểm tín ngưỡng lâu đời của cộng đồng người Hoa tại Sài Gòn, với kiến trúc và đồ thờ đặc sắc.",
+    quiz:[
+      {q:"Miếu Thiên Hậu thờ vị nào?", options:["Mazu (Thiên Hậu)","Quan Âm","Phật Thích Ca","Thần Tài"], a:0},
+      {q:"Miếu nằm ở khu vực nào của TP?", options:["Chợ Lớn (Quận 5)","Quận 1","Quận 7","Quận 2"], a:0}
+    ]
+  },
+  {
+    id:"binhtay",
+    name:"Chợ Bình Tây (Bình Tây Market)",
+    lat: 10.749375, lng: 106.651078,
+    district:"Quận 6",
+    img: "https://upload.wikimedia.org/wikipedia/commons/4/44/Binh_Tay_market_20.jpg",
+    short:"Chợ truyền thống lớn ở Chợ Lớn, kiến trúc kết hợp Á – Âu, hoạt động sầm uất.",
+    story:"Chợ Bình Tây (Chợ Lớn mới) xây từ 1928, là trung tâm buôn bán truyền thống của người Hoa tại Sài Gòn.",
+    quiz:[
+      {q:"Chợ Bình Tây được xây dựng vào khoảng năm nào?", options:["1928","1800","2000","1954"], a:0},
+      {q:"Chợ thuộc khu vực nào?", options:["Chợ Lớn","Phú Nhuận","Tân Bình","Bình Thạnh"], a:0}
+    ]
+  },
+  {
+    id:"history",
+    name:"Bảo tàng Lịch sử TP.HCM",
+    lat: 10.78484, lng: 106.70759,
+    district:"Quận 1",
+    img: "https://upload.wikimedia.org/wikipedia/commons/2/27/Ho_Chi_Minh_City_Museum_of_History.jpg",
+    short:"Bảo tàng Lịch sử trưng bày hiện vật từ các thời kỳ khác nhau của vùng Sài Gòn – Gia Định.",
+    story:"Trưng bày nhiều đồ gốm, cổ vật, hiện vật lịch sử, giúp học sinh hiểu lịch sử vùng miền và văn hóa.",
+    quiz:[
+      {q:"Bảo tàng Lịch sử TP.HCM trưng bày chủ yếu về gì?", options:["Lịch sử và hiện vật cổ","Ẩm thực","Âm nhạc","Thể thao"], a:0},
+      {q:"Bảo tàng nằm ở quận nào?", options:["Quận 1","Quận 3","Quận 7","Quận 6"], a:0}
+    ]
+  },
+  {
+    id:"bitexco",
+    name:"Bitexco Financial Tower (Saigon Skydeck)",
+    lat: 10.768, lng: 106.703,
+    district:"Quận 1",
+    img: "https://upload.wikimedia.org/wikipedia/commons/8/86/Bitexco_financial_tower.jpg",
+    short:"Tòa tháp hiện đại, biểu tượng skyline mới của TP; có đài quan sát.",
+    story:"Bitexco là tòa nhà cao tầng nổi bật, thu hút khách tham quan vì tầm nhìn bao quát thành phố từ skydeck.",
+    quiz:[
+      {q:"Bitexco có chức năng nào nổi bật cho khách tham quan?", options:["Đài quan sát (Skydeck)","Chợ hải sản","Bảo tàng chiến tranh","Nhà hát"], a:0},
+      {q:"Bitexco nằm ở quận nào?", options:["Quận 1","Quận 5","Quận 7","Quận 2"], a:0}
+    ]
+  }
+];
+/* ===================================================================== */
+
+/* ========== Map setup ========== */
+const map = L.map('map').setView([10.776, 106.700], 12);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+  maxZoom: 19, attribution: '© OpenStreetMap contributors'
+}).addTo(map);
+
+const markers = {};
+sites.forEach(s=>{
+  const marker = L.marker([s.lat,s.lng]).addTo(map);
+  marker.bindPopup(`<b>${s.name}</b><br>${s.short}<br>
+    <button onclick="openDetail('${s.id}')" class="small btn" style="margin-top:8px">Chi tiết</button>
+    <button onclick="speak('${s.id}')" class="small" style="margin-top:8px;background:#fff;border:1px solid #ddd">Thuyết minh</button>
+    <button onclick="openQuiz('${s.id}')" class="small" style="margin-top:8px;background:#fff;border:1px solid #ddd">Quiz</button>
+  `);
+  markers[s.id] = marker;
+});
+
+/* ========== List rendering ========== */
+function renderList(items){
+  const wrap = document.getElementById('cards'); wrap.innerHTML='';
+  items.forEach(s=>{
+    const div = document.createElement('div'); div.className='site-card';
+    div.innerHTML = `
+      <img src="${s.img}" alt="${s.name}">
+      <div style="flex:1">
+        <h4>${s.name}</h4>
+        <div class="site-meta">${s.district} · ${s.short}</div>
+        <div style="margin-top:8px">
+          <button class="btn small" onclick="panTo('${s.id}')">Xem trên bản đồ</button>
+          <button class="small" style="margin-left:8px" onclick="openQuiz('${s.id}')">Quiz</button>
+        </div>
+      </div>
+    `;
+    wrap.appendChild(div);
+  });
+}
+renderList(sites);
+
+/* ========== Search ========== */
+document.getElementById('search').addEventListener('input', e=>{
+  const q = e.target.value.toLowerCase();
+  const filtered = sites.filter(s=> s.name.toLowerCase().includes(q) || s.short.toLowerCase().includes(q) || s.district.toLowerCase().includes(q));
+  renderList(filtered);
+  // also hide/show markers
+  sites.forEach(s=> {
+    if(filtered.includes(s)) {
+      markers[s.id].addTo(map);
+    } else {
+      map.removeLayer(markers[s.id]);
+    }
+  });
+});
+
+/* ========== Map helpers ========== */
+function panTo(id){
+  const s = sites.find(x=>x.id===id);
+  if(s){ map.setView([s.lat,s.lng],15); markers[id].openPopup(); }
+}
+
+/* ========== Modal detail ========== */
+const modal = document.getElementById('modal'), modalCard = document.getElementById('modalCard');
+function openDetail(id){
+  const s = sites.find(x=>x.id===id);
+  if(!s) return;
+  modal.style.display='flex'; modal.setAttribute('aria-hidden','false');
+  modalCard.innerHTML = `
+    <button onclick="closeModal()" style="float:right;border:none;background:transparent;font-size:1.1rem">✖</button>
+    <h2>${s.name}</h2>
+    <img src="${s.img}" style="width:100%;max-height:300px;object-fit:cover;border-radius:8px"/>
+    <p class="site-meta"><strong>Quận:</strong> ${s.district}</p>
+    <p>${s.story}</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+      <button class="btn" onclick="speak('${s.id}')">Thuyết minh tự động</button>
+      <button class="btn" onclick="openQuiz('${s.id}')">Làm quiz</button>
+    </div>
+  `;
+}
+function closeModal(){ modal.style.display='none'; modal.setAttribute('aria-hidden','true'); modalCard.innerHTML=''; }
+modal.addEventListener('click', e=>{ if(e.target===modal) closeModal(); });
+
+/* ========== TTS (SpeechSynthesis) ========== */
+function speak(id){
+  const s = sites.find(x=>x.id===id);
+  if(!s) return;
+  if('speechSynthesis' in window){
+    speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(`${s.name}. ${s.short}. ${s.story}`);
+    utter.lang = 'vi-VN';
+    utter.rate = 0.95;
+    window.speechSynthesis.speak(utter);
+  } else {
+    alert('Trình duyệt không hỗ trợ TTS. Hãy dùng Chrome/Edge mới nhất hoặc thêm file audio MP3.');
+  }
+}
+
+/* ========== Quiz feature ========== */
+function openQuiz(id){
+  const s = sites.find(x=>x.id===id);
+  if(!s) return;
+  let html = `<button onclick="closeModal()" style="float:right;border:none;background:transparent;font-size:1.1rem">✖</button>
+    <h3>Quiz: ${s.name}</h3>
+    <div id="qwrap"></div>
+    <div style="margin-top:10px"><button class="btn" id="finishBtn">Hoàn thành</button></div>`;
+  modal.style.display='flex'; modal.setAttribute('aria-hidden','false'); modalCard.innerHTML=html;
+
+  const qwrap = document.getElementById('qwrap');
+  s.quiz.forEach((q,i)=>{
+    const d = document.createElement('div');
+    d.innerHTML = `<p style="margin:6px 0"><strong>${i+1}. ${q.q}</strong></p>`;
+    q.options.forEach((opt,j)=>{
+      const btn = document.createElement('button');
+      btn.className = 'quiz-option';
+      btn.innerText = opt;
+      btn.onclick = ()=> {
+        Array.from(d.querySelectorAll('button')).forEach(b=>b.disabled=true);
+        if(j===q.a){ btn.classList.add('correct') } else { btn.classList.add('wrong'); d.querySelectorAll('button')[q.a].classList.add('correct'); }
+      };
+      d.appendChild(btn);
+    });
+    qwrap.appendChild(d);
+  });
+
+  document.getElementById('finishBtn').onclick = ()=>{
+    const containers = modalCard.querySelectorAll('#qwrap > div');
+    let correct=0, total = s.quiz.length;
+    containers.forEach((container,i)=>{
+      const chosenCorrect = container.querySelector('.correct');
+      if(chosenCorrect) {
+        // If user clicked correct or the correct is marked after a wrong
+        // but ensure that at least one button in container is disabled (user answered)
+        const anyDisabled = Array.from(container.querySelectorAll('button')).some(b=>b.disabled);
+        if(anyDisabled) correct++;
+      }
+    });
+    modalCard.insertAdjacentHTML('beforeend', `<p style="margin-top:12px"><strong>Kết quả: ${correct} / ${total}</strong></p>`);
+    // save best score
+    const key = 'score_'+s.id;
+    const prev = parseInt(localStorage.getItem(key) || '0',10);
+    if(correct > prev) localStorage.setItem(key,correct);
+    // show badge
+    if(correct === total) modalCard.insertAdjacentHTML('beforeend', `<p style="color:green">🎉 Bạn đạt badge: Khám phá ${s.name} hoàn hảo!</p>`);
+  };
+}
+
+/* ========== Geolocation ========== */
+document.getElementById('locBtn').addEventListener('click', ()=>{
+  if(navigator.geolocation){
+    navigator.geolocation.getCurrentPosition(pos=>{
+      const lat = pos.coords.latitude, lon = pos.coords.longitude;
+      map.setView([lat,lon],14);
+      L.circle([lat,lon],{radius:80,color:'#2b8aef'}).addTo(map);
+    }, err=> alert('Không thể lấy vị trí: '+err.message));
+  } else alert('Trình duyệt không hỗ trợ định vị.');
+});
+</script>
+</body>
+</html>
